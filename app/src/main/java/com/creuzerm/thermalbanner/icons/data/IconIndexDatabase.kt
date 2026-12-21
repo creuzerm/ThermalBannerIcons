@@ -128,20 +128,104 @@ class IconIndexDatabase(private val context: Context) {
         cachedOnly: Boolean = false,
         limit: Int = 80,
         offset: Int = 0
+    ): List<IndexedIcon> = searchIconsDetailed(
+        query = query,
+        libraryId = libraryId,
+        cachedOnly = cachedOnly,
+        limit = limit,
+        offset = offset
+    ).results
+
+    fun searchIconsDetailed(
+        query: String,
+        libraryId: String? = null,
+        cachedOnly: Boolean = false,
+        limit: Int = 80,
+        offset: Int = 0
+    ): IconSearchOutcome {
+        val tokens = IconSearchQueryHelper.extractTokens(query)
+        if (query.isBlank() || tokens.isEmpty()) {
+            return IconSearchOutcome(
+                results = runFtsQuery(null, libraryId, cachedOnly, limit, offset)
+            )
+        }
+
+        val tier1Expr = IconSearchQueryHelper.buildSafeFtsQuery(query)
+        if (tier1Expr.isNotEmpty()) {
+            val tier1 = runFtsQuery(tier1Expr, libraryId, cachedOnly, limit, offset)
+            if (tier1.isNotEmpty()) {
+                return IconSearchOutcome(results = tier1)
+            }
+        }
+
+        val tier2Expr = IconSearchQueryHelper.buildStemmedFtsQuery(query)
+        if (tier2Expr.isNotEmpty() && tier2Expr != tier1Expr) {
+            val tier2 = runFtsQuery(tier2Expr, libraryId, cachedOnly, limit, offset)
+            if (tier2.isNotEmpty()) {
+                return IconSearchOutcome(results = tier2)
+            }
+        }
+
+        val synonyms = IconSearchQueryHelper.findOfflineSynonyms(query)
+        if (synonyms.isNotEmpty()) {
+            val synExpr = IconSearchQueryHelper.buildOrFtsQuery(synonyms)
+            if (synExpr.isNotEmpty()) {
+                val tier3 = runFtsQuery(synExpr, libraryId, cachedOnly, limit, offset)
+                if (tier3.isNotEmpty()) {
+                    return IconSearchOutcome(
+                        results = tier3,
+                        matchedRelatedTerms = synonyms
+                    )
+                }
+            }
+        }
+
+        val stemmedTokens = tokens.map(IconSearchQueryHelper::stemToken)
+        val broadTerms = (tokens + stemmedTokens + synonyms).distinct()
+        if (broadTerms.size > 1) {
+            val broadExpr = IconSearchQueryHelper.buildOrFtsQuery(broadTerms)
+            if (broadExpr.isNotEmpty()) {
+                val tier4 = runFtsQuery(broadExpr, libraryId, cachedOnly, limit, offset)
+                if (tier4.isNotEmpty()) {
+                    return IconSearchOutcome(
+                        results = tier4,
+                        matchedRelatedTerms = synonyms,
+                        usedBroadMatch = true
+                    )
+                }
+            }
+        }
+
+        val tier5 = runLikeFallbackQuery(stemmedTokens, libraryId, cachedOnly, limit, offset)
+        if (tier5.isNotEmpty()) {
+            return IconSearchOutcome(
+                results = tier5,
+                usedBroadMatch = true
+            )
+        }
+
+        return IconSearchOutcome(results = emptyList())
+    }
+
+    private fun runFtsQuery(
+        ftsExpr: String?,
+        libraryId: String?,
+        cachedOnly: Boolean,
+        limit: Int,
+        offset: Int
     ): List<IndexedIcon> {
         val db = ensureOpen()
-        val safeFts = IconSearchQueryHelper.buildSafeFtsQuery(query)
         val args = mutableListOf<String>()
         val whereClauses = mutableListOf<String>()
 
-        val joinSql = if (safeFts.isNotEmpty()) {
-            args.add(safeFts)
+        val joinSql = if (!ftsExpr.isNullOrBlank()) {
+            args.add(ftsExpr)
             "JOIN icons_fts ON icons_fts.docid = i.rowid"
         } else {
             ""
         }
 
-        if (safeFts.isNotEmpty()) {
+        if (!ftsExpr.isNullOrBlank()) {
             whereClauses.add("icons_fts MATCH ?")
         }
         if (!libraryId.isNullOrBlank()) {
@@ -155,7 +239,7 @@ class IconIndexDatabase(private val context: Context) {
         val whereSql = if (whereClauses.isEmpty()) "" else "WHERE " + whereClauses.joinToString(" AND ")
         val orderSql = when {
             cachedOnly -> "ORDER BY COALESCE(c.pinned, 0) DESC, COALESCE(c.last_used_at_ms, 0) DESC"
-            safeFts.isNotEmpty() -> "ORDER BY length(i.display_name) ASC, i.display_name ASC"
+            !ftsExpr.isNullOrBlank() -> "ORDER BY length(i.display_name) ASC, i.display_name ASC"
             else -> "ORDER BY (c.icon_id IS NOT NULL) DESC, i.rowid ASC"
         }
 
@@ -169,6 +253,69 @@ class IconIndexDatabase(private val context: Context) {
             JOIN libraries l ON l.library_id = i.library_id
             LEFT JOIN cached_icons c ON c.icon_id = i.icon_id
             $joinSql
+            $whereSql
+            $orderSql
+            LIMIT ? OFFSET ?
+        """.trimIndent()
+        args.add(limit.coerceIn(1, 500).toString())
+        args.add(offset.coerceAtLeast(0).toString())
+
+        val out = mutableListOf<IndexedIcon>()
+        db.rawQuery(sql, args.toTypedArray()).use { c ->
+            while (c.moveToNext()) {
+                out.add(readIndexedIconRow(c))
+            }
+        }
+        return out
+    }
+
+    private fun runLikeFallbackQuery(
+        tokens: List<String>,
+        libraryId: String?,
+        cachedOnly: Boolean,
+        limit: Int,
+        offset: Int
+    ): List<IndexedIcon> {
+        val cleanTokens = tokens.flatMap(IconSearchQueryHelper::extractTokens).distinct().take(8)
+        if (cleanTokens.isEmpty()) return emptyList()
+
+        val db = ensureOpen()
+        val args = mutableListOf<String>()
+        val whereClauses = mutableListOf<String>()
+
+        val tokenOrClauses = cleanTokens.map { token ->
+            val pattern = "%$token%"
+            args.add(pattern)
+            args.add(pattern)
+            args.add(pattern)
+            "(LOWER(i.display_name) LIKE ? OR LOWER(i.name) LIKE ? OR LOWER(i.tags) LIKE ?)"
+        }
+        whereClauses.add("(" + tokenOrClauses.joinToString(" OR ") + ")")
+
+        if (!libraryId.isNullOrBlank()) {
+            whereClauses.add("i.library_id = ?")
+            args.add(libraryId)
+        }
+        if (cachedOnly) {
+            whereClauses.add("c.icon_id IS NOT NULL")
+        }
+
+        val whereSql = "WHERE " + whereClauses.joinToString(" AND ")
+        val orderSql = if (cachedOnly) {
+            "ORDER BY COALESCE(c.pinned, 0) DESC, COALESCE(c.last_used_at_ms, 0) DESC"
+        } else {
+            "ORDER BY length(i.display_name) ASC, i.display_name ASC"
+        }
+
+        val sql = """
+            SELECT i.icon_id, i.library_id, i.name, i.display_name, i.category, i.tags,
+                   i.author, i.rel_path, i.default_thermal_hint,
+                   l.base_fetch_url, l.license_spdx, l.upstream_repo,
+                   c.local_svg_path, c.fetched_at_ms, c.last_used_at_ms, c.pinned,
+                   c.ai_reviewed, c.ai_tags, c.ai_description, c.ai_recommended_style, c.ai_recommended_invert
+            FROM icons i
+            JOIN libraries l ON l.library_id = i.library_id
+            LEFT JOIN cached_icons c ON c.icon_id = i.icon_id
             $whereSql
             $orderSql
             LIMIT ? OFFSET ?

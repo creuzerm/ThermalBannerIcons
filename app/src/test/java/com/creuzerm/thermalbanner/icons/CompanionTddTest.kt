@@ -4,6 +4,7 @@ import com.creuzerm.thermalbanner.icons.ai.AiModelRegistry
 import com.creuzerm.thermalbanner.icons.ai.AiResponseParser
 import com.creuzerm.thermalbanner.icons.ai.IconReviewRequest
 import com.creuzerm.thermalbanner.icons.ai.LanVisionConfig
+import com.creuzerm.thermalbanner.icons.ai.ModelDownloadManager
 import com.creuzerm.thermalbanner.icons.contract.IconPluginContract
 import com.creuzerm.thermalbanner.icons.data.IconSearchQueryHelper
 import com.creuzerm.thermalbanner.icons.data.IndexedIcon
@@ -87,7 +88,7 @@ class CompanionTddTest {
         assertEquals("", lan.apiKey)
 
         val gemmaE2b = AiModelRegistry.PRESETS.first { it.id == "gemma4-e2b" }
-        assertTrue(gemmaE2b.minExpectedBytes >= 2_500_000_000L)
+        assertTrue(gemmaE2b.minExpectedBytes in 2_000_000_000L..2_481_831_936L)
         for (preset in AiModelRegistry.PRESETS) {
             assertTrue(preset.downloadUrl.startsWith("https://"))
             assertTrue(preset.fileName.endsWith(".litertlm"))
@@ -166,5 +167,56 @@ class CompanionTddTest {
             upstreamRepo = "https://github.com/Templarian/MaterialDesign"
         )
         assertEquals("https://api.iconify.design/mdi/crown.svg", icon.fetchUrl)
+    }
+
+    @Test
+    fun stemToken_normalizesRegularAndIrregularPlurals() {
+        assertEquals("dog", IconSearchQueryHelper.stemToken("dogs"))
+        assertEquals("cat", IconSearchQueryHelper.stemToken("cats"))
+        assertEquals("puppy", IconSearchQueryHelper.stemToken("puppies"))
+        assertEquals("party", IconSearchQueryHelper.stemToken("parties"))
+        assertEquals("box", IconSearchQueryHelper.stemToken("boxes"))
+        assertEquals("glass", IconSearchQueryHelper.stemToken("glasses"))
+        assertEquals("boss", IconSearchQueryHelper.stemToken("boss"))
+        assertEquals("bus", IconSearchQueryHelper.stemToken("bus"))
+        assertEquals("king", IconSearchQueryHelper.stemToken("king"))
+    }
+
+    @Test
+    fun offlineSynonyms_expandEverydayTermsWithoutAi() {
+        val puppySynonyms = IconSearchQueryHelper.findOfflineSynonyms("puppy")
+        assertTrue(puppySynonyms.contains("dog"))
+        assertTrue(puppySynonyms.contains("paw"))
+
+        val puppiesSynonyms = IconSearchQueryHelper.findOfflineSynonyms("puppies")
+        assertTrue(puppiesSynonyms.contains("dog"))
+
+        val kittySynonyms = IconSearchQueryHelper.findOfflineSynonyms("kitty")
+        assertTrue(kittySynonyms.contains("cat"))
+
+        val xmasSynonyms = IconSearchQueryHelper.findOfflineSynonyms("xmas")
+        assertTrue(xmasSynonyms.contains("christmas"))
+    }
+
+    @Test
+    fun orFtsQuery_buildsUppercaseSafeOrExpression() {
+        assertEquals(
+            "dog* OR paw*",
+            IconSearchQueryHelper.buildOrFtsQuery(listOf("dog", "paw", "AND", "a"))
+        )
+    }
+
+    @Test
+    fun modelDownloadManager_parsesContentRangeTotalsFor416And206() {
+        assertEquals(
+            2_481_831_936L,
+            ModelDownloadManager.parseContentRangeTotal("bytes */2481831936")
+        )
+        assertEquals(
+            500L,
+            ModelDownloadManager.parseContentRangeTotal("bytes 0-10/500")
+        )
+        assertEquals(null, ModelDownloadManager.parseContentRangeTotal("bytes */*"))
+        assertEquals(null, ModelDownloadManager.parseContentRangeTotal(null))
     }
 }

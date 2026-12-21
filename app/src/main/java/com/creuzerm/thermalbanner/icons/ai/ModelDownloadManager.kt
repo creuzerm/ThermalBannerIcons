@@ -70,8 +70,24 @@ class ModelDownloadManager(private val context: Context) {
         val part = File(modelsDir(), "${preset.fileName}.part")
         var existing = if (part.exists()) part.length() else 0L
 
-        val conn = openRedirectedConnection(preset.downloadUrl, existing)
+        var conn = openRedirectedConnection(preset.downloadUrl, existing)
         try {
+            if (conn.responseCode == 416 && existing > 0L) {
+                val remoteTotal = parseContentRangeTotal(conn.getHeaderField("Content-Range"))
+                conn.disconnect()
+                if (remoteTotal != null &&
+                    existing == remoteTotal &&
+                    (preset.minExpectedBytes <= 0L || existing >= preset.minExpectedBytes)
+                ) {
+                    onProgress(existing, existing)
+                    if (dest.exists()) dest.delete()
+                    check(part.renameTo(dest)) { "Failed to finalize downloaded model" }
+                    return@withContext InstalledModelFile(dest.name, dest.absolutePath, dest.length())
+                }
+                part.delete()
+                existing = 0L
+                conn = openRedirectedConnection(preset.downloadUrl, 0L)
+            }
             val code = conn.responseCode
             val append = code == HttpURLConnection.HTTP_PARTIAL
             if (!append && code !in 200..299) {
@@ -142,5 +158,14 @@ class ModelDownloadManager(private val context: Context) {
             }
         }
         throw java.io.IOException("Too many HTTP redirects downloading model")
+    }
+
+    companion object {
+        fun parseContentRangeTotal(header: String?): Long? {
+            if (header.isNullOrBlank()) return null
+            val slashIdx = header.lastIndexOf('/')
+            if (slashIdx < 0 || slashIdx >= header.lastIndex) return null
+            return header.substring(slashIdx + 1).trim().toLongOrNull()
+        }
     }
 }

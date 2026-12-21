@@ -39,19 +39,20 @@ object AiModelRegistry {
             displayName = "Gemma 4 E2B (Recommended)",
             fileName = "gemma-4-E2B-it.litertlm",
             downloadUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
-            approxSizeLabel = "2.41 GB",
+            approxSizeLabel = "2.48 GB",
             supportsVision = true,
             description = "Balanced multimodal vision + text model for thermal printability and visual sanity checks.",
-            minExpectedBytes = 2_500_000_000L
+            minExpectedBytes = 2_000_000_000L
         ),
         AiModelPreset(
             id = "gemma4-e4b",
             displayName = "Gemma 4 E4B (High Accuracy)",
             fileName = "gemma-4-E4B-it.litertlm",
             downloadUrl = "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm",
-            approxSizeLabel = "~4.0 GB",
+            approxSizeLabel = "3.49 GB",
             supportsVision = true,
-            description = "Higher-capacity multimodal model for flagship devices with 12 GB+ RAM."
+            description = "Higher-capacity multimodal model for flagship devices with 12 GB+ RAM.",
+            minExpectedBytes = 3_000_000_000L
         ),
         AiModelPreset(
             id = "north-micro-vision",

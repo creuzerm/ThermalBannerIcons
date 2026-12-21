@@ -45,6 +45,11 @@ data class CompanionUiState(
     val isFetchingIcon: Boolean = false,
     val isInspectingAi: Boolean = false,
     val isExpandingTheme: Boolean = false,
+    val isSearching: Boolean = false,
+    val isAiSearchActive: Boolean = false,
+    val aiExpandedKeywords: List<String> = emptyList(),
+    val offlineRelatedTerms: List<String> = emptyList(),
+    val usedBroadMatch: Boolean = false,
     val aiReview: IconAiReviewResult? = null,
     val aiSettings: AiSettingsState = AiSettingsState(),
     val installedModels: List<InstalledModelFile> = emptyList(),
@@ -105,8 +110,29 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update { it.copy(isPickerMode = isPicker) }
     }
 
+    fun dismissStatusMessage() {
+        _uiState.update { it.copy(statusMessage = null) }
+    }
+
+    fun runRegularSearchNow() {
+        _uiState.update { state ->
+            state.copy(
+                isAiSearchActive = false,
+                aiExpandedKeywords = emptyList(),
+                statusMessage = if (state.downloadingPresetId != null) state.statusMessage else null
+            )
+        }
+        scheduleSearch(immediate = true)
+    }
+
     fun updateSearchQuery(query: String) {
-        _uiState.update { it.copy(searchQuery = query) }
+        _uiState.update {
+            it.copy(
+                searchQuery = query,
+                isAiSearchActive = false,
+                aiExpandedKeywords = emptyList()
+            )
+        }
         scheduleSearch()
     }
 
@@ -118,13 +144,33 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
     private fun scheduleSearch(immediate: Boolean = false) {
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
+            _uiState.update { it.copy(isSearching = true) }
             if (!immediate) delay(160)
             val q = _uiState.value.searchQuery
             val lib = _uiState.value.selectedLibraryId
-            val results = withContext(Dispatchers.IO) {
-                database.searchIcons(query = q, libraryId = lib, limit = 100)
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    database.searchIconsDetailed(query = q, libraryId = lib, limit = 100)
+                }
+            }.onSuccess { outcome ->
+                _uiState.update {
+                    it.copy(
+                        searchResults = outcome.results,
+                        offlineRelatedTerms = outcome.matchedRelatedTerms,
+                        usedBroadMatch = outcome.usedBroadMatch,
+                        isSearching = false,
+                        isAiSearchActive = false,
+                        aiExpandedKeywords = emptyList()
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isSearching = false,
+                        statusMessage = "Search failed: ${err.message}"
+                    )
+                }
             }
-            _uiState.update { it.copy(searchResults = results) }
         }
     }
 
@@ -318,18 +364,24 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
             val backend = activeAiBackend()
             if (backend == null || !backend.isReady()) {
                 _uiState.update {
-                    it.copy(statusMessage = "Enable LiteRT-LM or a LAN Vision Server in the Local AI tab first.")
+                    it.copy(
+                        statusMessage = "Regular keyword search works offline without AI. To enable AI Search, configure LiteRT-LM or a LAN server in the Local AI tab."
+                    )
                 }
                 return@launch
             }
             _uiState.update { it.copy(isExpandingTheme = true) }
             runCatching {
                 val keywords = backend.expandThemeSearch(raw)
+                val lib = _uiState.value.selectedLibraryId
                 val merged = mutableListOf<IndexedIcon>()
                 val seen = HashSet<String>()
                 withContext(Dispatchers.IO) {
+                    for (hit in database.searchIconsDetailed(raw, lib, limit = 30).results) {
+                        if (seen.add(hit.iconId)) merged.add(hit)
+                    }
                     for (kw in keywords) {
-                        for (hit in database.searchIcons(kw, _uiState.value.selectedLibraryId, limit = 15)) {
+                        for (hit in database.searchIcons(kw, lib, limit = 15)) {
                             if (seen.add(hit.iconId)) merged.add(hit)
                         }
                     }
@@ -340,6 +392,10 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
                     it.copy(
                         isExpandingTheme = false,
                         searchResults = if (merged.isNotEmpty()) merged else it.searchResults,
+                        isAiSearchActive = keywords.isNotEmpty(),
+                        aiExpandedKeywords = keywords,
+                        offlineRelatedTerms = emptyList(),
+                        usedBroadMatch = false,
                         statusMessage = if (keywords.isNotEmpty()) {
                             "AI theme keywords: ${keywords.joinToString(", ")}"
                         } else {

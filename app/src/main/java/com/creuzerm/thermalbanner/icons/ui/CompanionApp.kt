@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -70,7 +72,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.creuzerm.thermalbanner.icons.ai.AiBackendMode
@@ -163,11 +168,30 @@ fun CompanionApp(
                         color = MaterialTheme.colorScheme.secondaryContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            msg,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+                        ) {
+                            Text(
+                                msg,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(vertical = 4.dp)
+                            )
+                            IconButton(
+                                onClick = viewModel::dismissStatusMessage,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Dismiss message",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -175,6 +199,7 @@ fun CompanionApp(
                     0 -> BrowseTab(
                         state = state,
                         onQueryChange = viewModel::updateSearchQuery,
+                        onRunRegularSearch = viewModel::runRegularSearchNow,
                         onSelectLibrary = viewModel::selectLibraryFilter,
                         onExpandThemeAi = viewModel::expandSearchWithAi,
                         onSelectIcon = viewModel::selectIcon,
@@ -215,6 +240,7 @@ fun CompanionApp(
 private fun BrowseTab(
     state: CompanionUiState,
     onQueryChange: (String) -> Unit,
+    onRunRegularSearch: () -> Unit,
     onSelectLibrary: (String?) -> Unit,
     onExpandThemeAi: () -> Unit,
     onSelectIcon: (IndexedIcon) -> Unit,
@@ -223,33 +249,70 @@ private fun BrowseTab(
     onInspectAi: () -> Unit,
     onConfirmPick: (IndexedIcon) -> Unit
 ) {
+    val focusManager = LocalFocusManager.current
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        OutlinedTextField(
+            value = state.searchQuery,
+            onValueChange = onQueryChange,
+            label = { Text("Search icons by keyword (e.g. dog, crown, rocket)") },
+            singleLine = true,
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Keyword search") },
+            trailingIcon = {
+                if (state.searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { onQueryChange("") }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                    }
+                }
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(
+                onSearch = {
+                    focusManager.clearFocus()
+                    onRunRegularSearch()
+                }
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
-            OutlinedTextField(
-                value = state.searchQuery,
-                onValueChange = onQueryChange,
-                label = { Text("Search 30,000+ icons (e.g. crown, rocket, warning)") },
-                singleLine = true,
+            SearchActionButton(
+                active = !state.isAiSearchActive,
+                enabled = true,
+                onClick = {
+                    focusManager.clearFocus()
+                    onRunRegularSearch()
+                },
                 modifier = Modifier.weight(1f)
-            )
-            OutlinedButton(
-                onClick = onExpandThemeAi,
-                enabled = !state.isExpandingTheme && state.searchQuery.isNotBlank()
+            ) {
+                Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Regular Search", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            SearchActionButton(
+                active = state.isAiSearchActive,
+                enabled = !state.isExpandingTheme && state.searchQuery.isNotBlank(),
+                onClick = {
+                    focusManager.clearFocus()
+                    onExpandThemeAi()
+                },
+                modifier = Modifier.weight(1f)
             ) {
                 if (state.isExpandingTheme) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 } else {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = "AI Theme Search")
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
+                Spacer(Modifier.width(6.dp))
+                Text("AI Search", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
 
@@ -271,6 +334,26 @@ private fun BrowseTab(
                     label = { Text("${lib.displayName} (${lib.iconCount})") }
                 )
             }
+        }
+
+        if (state.isSearching) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        } else if (state.searchQuery.isNotBlank()) {
+            val summaryText = when {
+                state.isAiSearchActive ->
+                    "${state.searchResults.size} results (Regular + AI: ${state.aiExpandedKeywords.joinToString(", ")})"
+                state.offlineRelatedTerms.isNotEmpty() ->
+                    "${state.searchResults.size} offline results for \"${state.searchQuery}\" (related: ${state.offlineRelatedTerms.joinToString(", ")})"
+                state.usedBroadMatch ->
+                    "${state.searchResults.size} offline results matching words in \"${state.searchQuery}\""
+                else ->
+                    "${state.searchResults.size} offline keyword match(es) for \"${state.searchQuery}\""
+            }
+            Text(
+                text = summaryText,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         state.selectedIcon?.let { selected ->
@@ -372,41 +455,129 @@ private fun BrowseTab(
             }
         }
 
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
         ) {
-            items(state.searchResults, key = { it.iconId }) { item ->
+            if (!state.isSearching && state.searchResults.isEmpty()) {
                 Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onSelectIcon(item) }
+                        .align(Alignment.TopCenter)
+                        .padding(top = 8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(item.displayName, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "${item.libraryId} • ${item.category} • ${item.licenseSpdx}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        Icon(
+                            Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(32.dp)
+                        )
+                        Text(
+                            text = if (state.searchQuery.isNotBlank()) {
+                                "No icons matched \"${state.searchQuery}\""
+                            } else {
+                                "No icons found"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = "Regular search works offline across icon names and tags. Try a simpler word (e.g. dog, paw, star, cake) or tap AI Search.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (state.selectedLibraryId != null) {
+                                OutlinedButton(onClick = { onSelectLibrary(null) }) {
+                                    Text("Search All Libraries")
+                                }
+                            }
+                            if (state.searchQuery.isNotBlank()) {
+                                OutlinedButton(onClick = { onQueryChange("") }) {
+                                    Text("Clear Search")
+                                }
+                                Button(
+                                    onClick = {
+                                        focusManager.clearFocus()
+                                        onExpandThemeAi()
+                                    },
+                                    enabled = !state.isExpandingTheme
+                                ) {
+                                    Icon(Icons.Rounded.AutoAwesome, null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Try AI Search")
+                                }
+                            }
                         }
-                        if (item.cached != null) {
-                            Text(
-                                if (item.cached.pinned) "PINNED" else "CACHED",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
-                            )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(state.searchResults, key = { it.iconId }) { item ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelectIcon(item) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(item.displayName, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        "${item.libraryId} • ${item.category} • ${item.licenseSpdx}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (item.cached != null) {
+                                    Text(
+                                        if (item.cached.pinned) "PINNED" else "CACHED",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SearchActionButton(
+    active: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit
+) {
+    if (active) {
+        Button(onClick = onClick, enabled = enabled, modifier = modifier, content = content)
+    } else {
+        OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier, content = content)
     }
 }
 
