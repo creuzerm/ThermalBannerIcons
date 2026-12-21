@@ -1,0 +1,71 @@
+name: Android CI (TDD & Debug APK)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  test-and-build:
+    name: Unit Tests & Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure Gradle wrapper is executable
+        run: chmod +x ./gradlew
+
+      - name: Run unit tests (TDD suite)
+        run: ./gradlew testDebugUnitTest
+
+      - name: Upload unit test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-results
+          path: app/build/test-results/testDebugUnitTest/
+
+      - name: Run Android Lint
+        run: ./gradlew lintDebug
+
+      - name: Upload Lint report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-results-debug
+          path: app/build/reports/lint-results-debug.html
+
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug
+
+      - name: Verify Companion plugin manifest contracts
+        shell: bash
+        run: |
+          AAPT2=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name aapt2 -type f | sort -V | tail -n 1)
+          test -n "$AAPT2"
+          MANIFEST=$("$AAPT2" dump xmltree app/build/outputs/apk/debug/app-debug.apk --file AndroidManifest.xml)
+          echo "$MANIFEST" | grep -q "com.creuzerm.thermalbanner.ACTION_ICON_PACK"
+          echo "$MANIFEST" | grep -q "com.creuzerm.thermalbanner.ACTION_PICK_ICON"
+          echo "$MANIFEST" | grep -q "com.creuzerm.thermalbanner.icons.provider"
+
+      - name: Verify Release APK build
+        run: ./gradlew assembleRelease
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ThermalBannerIcons-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
