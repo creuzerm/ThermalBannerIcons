@@ -8,6 +8,7 @@ import com.creuzerm.thermalbanner.icons.ai.ModelDownloadManager
 import com.creuzerm.thermalbanner.icons.contract.IconPluginContract
 import com.creuzerm.thermalbanner.icons.data.IconSearchQueryHelper
 import com.creuzerm.thermalbanner.icons.data.IndexedIcon
+import com.creuzerm.thermalbanner.icons.data.SeedSearchStrategy
 import com.creuzerm.thermalbanner.icons.svg.CompanionSvgSanitizer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -218,5 +219,137 @@ class CompanionTddTest {
         )
         assertEquals(null, ModelDownloadManager.parseContentRangeTotal("bytes */*"))
         assertEquals(null, ModelDownloadManager.parseContentRangeTotal(null))
+    }
+
+    private fun testIcon(
+        id: String,
+        library: String,
+        name: String,
+        displayName: String,
+        tags: String = "",
+        category: String = "General"
+    ): IndexedIcon = IndexedIcon(
+        iconId = id,
+        libraryId = library,
+        name = name,
+        displayName = displayName,
+        category = category,
+        tags = tags,
+        author = null,
+        relPath = "/$name.svg",
+        defaultThermalHint = "SOLID",
+        baseFetchUrl = "https://example.invalid/$library",
+        licenseSpdx = "MIT",
+        upstreamRepo = "https://example.invalid/$library"
+    )
+
+    @Test
+    fun planContextSeed_routesSimpleToRegularAndComplexToAi() {
+        val simple = IconSearchQueryHelper.planContextSeed("HAPPY BIRTHDAY!")
+        assertEquals(SeedSearchStrategy.REGULAR_KEYWORD, simple.strategy)
+        assertEquals("happy birthday", simple.queryText)
+
+        val garageSale = IconSearchQueryHelper.planContextSeed("Garage Sale")
+        assertEquals(SeedSearchStrategy.REGULAR_KEYWORD, garageSale.strategy)
+        assertEquals("Garage Sale", garageSale.queryText)
+
+        assertEquals(SeedSearchStrategy.NONE, IconSearchQueryHelper.planContextSeed("   \n ! ").strategy)
+
+        val labelBin = IconSearchQueryHelper.planContextSeed("GARAGE BIN #04 - Holiday Lights & Extension Cords")
+        assertEquals(SeedSearchStrategy.AI_WHEN_AVAILABLE, labelBin.strategy)
+
+        val bullets = """
+            • Don't add to the population (no unplanned pregnancies)
+            • Don't subtract from the population (no deaths or losing body parts)
+            • Stay out of the hospital, the newspaper, and jail
+            • If you do end up in jail, establish dominance quickly (and remember the judge isn't in until Monday)
+        """.trimIndent()
+        val complex = IconSearchQueryHelper.planContextSeed(bullets)
+        assertEquals(SeedSearchStrategy.AI_WHEN_AVAILABLE, complex.strategy)
+        assertFalse(complex.queryText.contains("•"))
+        assertTrue(complex.queryText.contains("hospital, the newspaper, and jail"))
+    }
+
+    @Test
+    fun extractContentTokens_removesContractionsAndStopWordsWithoutTruncatingEndNouns() {
+        val bullets = """
+            • Don't add to the population (no unplanned pregnancies)
+            • Don't subtract from the population (no deaths or losing body parts)
+            • Stay out of the hospital, the newspaper, and jail
+            • If you do end up in jail, establish dominance quickly (and remember the judge isn't in until Monday)
+        """.trimIndent()
+        val tokens = IconSearchQueryHelper.extractContentTokens(bullets)
+        assertFalse(tokens.contains("don"))
+        assertFalse(tokens.contains("dont"))
+        assertFalse(tokens.contains("to"))
+        assertFalse(tokens.contains("the"))
+        assertFalse(tokens.contains("no"))
+        assertFalse(tokens.contains("isn"))
+        assertFalse(tokens.contains("isnt"))
+        assertFalse(tokens.contains("until"))
+        assertTrue(tokens.containsAll(listOf("pregnancies", "deaths", "hospital", "newspaper", "jail", "dominance", "judge", "monday")))
+
+        assertEquals(listOf("no"), IconSearchQueryHelper.extractContentTokens("no"))
+    }
+
+    @Test
+    fun rankIcons_rejectsLibraryIdNoiseAndPenalizesBrands() {
+        val notoZero = testIcon("noto:0", "noto", "0", "0", tags = "0 general")
+        val noSmoking = testIcon("tabler:smoking-no", "tabler", "smoking-no", "Smoking No", tags = "no smoking ban")
+        val rankedNo = IconSearchQueryHelper.rankIcons(listOf(notoZero, noSmoking), listOf("no"), limit = 10)
+        assertEquals(listOf("tabler:smoking-no"), rankedNo.map { it.iconId })
+
+        val pillTagMatch = testIcon("mdi:pill", "mdi", "pill", "Pill", tags = "hospital medical pharmacy")
+        val hospitalExact = testIcon("mdi:hospital", "mdi", "hospital", "Hospital", tags = "building medical")
+        val rankedHosp = IconSearchQueryHelper.rankIcons(listOf(pillTagMatch, hospitalExact), listOf("hospital"), limit = 10)
+        assertEquals("mdi:hospital", rankedHosp.first().iconId)
+
+        val brandMonday = testIcon("tabler:brand-monday", "tabler", "brand-monday", "Brand Monday", tags = "monday logo")
+        val mondaySchedule = testIcon("mdi:monday-alert", "mdi", "monday-alert", "Monday Alert", tags = "monday")
+        val rankedMon = IconSearchQueryHelper.rankIcons(listOf(brandMonday, mondaySchedule), listOf("monday"), limit = 10)
+        assertEquals("mdi:monday-alert", rankedMon.first().iconId)
+    }
+
+    @Test
+    fun interleaveIconGroups_diversifiesTopResultsAcrossConcepts() {
+        val g1 = listOf(
+            testIcon("mdi:hospital", "mdi", "hospital", "Hospital"),
+            testIcon("tabler:hospital", "tabler", "hospital", "Hospital"),
+            testIcon("mdi:ambulance", "mdi", "ambulance", "Ambulance")
+        )
+        val g2 = listOf(
+            testIcon("mdi:newspaper", "mdi", "newspaper", "Newspaper"),
+            testIcon("tabler:newspaper", "tabler", "newspaper", "Newspaper")
+        )
+        val g3 = listOf(
+            testIcon("mdi:gavel", "mdi", "gavel", "Gavel")
+        )
+        val merged = IconSearchQueryHelper.interleaveIconGroups(listOf(g1, g2, g3), limit = 6)
+        assertEquals(
+            listOf("mdi:hospital", "mdi:newspaper", "mdi:gavel", "mdi:ambulance", "tabler:hospital", "tabler:newspaper"),
+            merged.map { it.iconId }
+        )
+    }
+
+    @Test
+    fun offlineSynonyms_expandCelebrationAndRulesConcepts() {
+        assertTrue(IconSearchQueryHelper.findOfflineSynonyms("birthday").containsAll(listOf("cake", "balloon", "party")))
+        assertTrue(IconSearchQueryHelper.findOfflineSynonyms("jail").containsAll(listOf("prison", "handcuffs", "police")))
+        assertTrue(IconSearchQueryHelper.findOfflineSynonyms("judge").contains("gavel"))
+        assertTrue(IconSearchQueryHelper.findOfflineSynonyms("deaths").contains("skull"))
+    }
+
+    @Test
+    fun themeSearchPromptAndParser_guideConcreteNounsAndFilterStopWords() {
+        val prompt = AiResponseParser.buildThemeSearchPrompt("Stay out of jail; remember the judge isn't in until Monday")
+        assertTrue(prompt.contains("concrete"))
+        assertTrue(prompt.contains("STRICT JSON"))
+        assertTrue(prompt.contains("Stay out of jail"))
+
+        val parsed = AiResponseParser.parseThemeExpansionJson(
+            """{"keywords": ["warning", "no", "police car", "the", "gavel", "hospital", "stay", "handcuffs"]}"""
+        )
+        assertEquals(listOf("warning", "police", "car", "gavel", "hospital", "handcuffs"), parsed)
+        assertEquals("com.creuzerm.thermalbanner.extra.CONTEXT_TEXT", IconPluginContract.EXTRA_CONTEXT_TEXT)
     }
 }

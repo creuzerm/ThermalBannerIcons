@@ -9,6 +9,7 @@ object IconPluginContract {
     const val EXTRA_TARGET_SURFACE = "com.creuzerm.thermalbanner.extra.TARGET_SURFACE"
     const val EXTRA_TARGET_DPI = "com.creuzerm.thermalbanner.extra.TARGET_DPI"
     const val EXTRA_PREFERRED_FORMAT = "com.creuzerm.thermalbanner.extra.PREFERRED_FORMAT"
+    const val EXTRA_CONTEXT_TEXT = "com.creuzerm.thermalbanner.extra.CONTEXT_TEXT"
 
     const val EXTRA_ICON_ID = "com.creuzerm.thermalbanner.extra.ICON_ID"
     const val EXTRA_DISPLAY_NAME = "com.creuzerm.thermalbanner.extra.DISPLAY_NAME"

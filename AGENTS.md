@@ -8,7 +8,8 @@
 ## Offline FTS4 Index & Asset Packaging
 - Keep the compressed index named `app/src/main/assets/icons_index.db.z` with `androidResources { noCompress += "z" }` (Android's `aapt2` strips `.gz` extensions during packaging).
 - Use Android-native **`fts4`** (`USING fts4(content="icons", ..., tokenize=unicode61)`) rather than `fts5`, since stock/Samsung Android framework `SQLiteDatabase` omits `fts5`.
-- Keep offline keyword search resilient via `searchIconsDetailed` (exact prefix FTS4 `AND` → plural-stemmed `AND` → offline synonyms `OR` → broad multi-word `OR` → `LIKE` fallback) with explicit **Regular Search** and **AI Search** buttons, keyboard `ImeAction.Search`, and a non-blank empty-state card so regular search always works with or without AI.
+- Keep offline keyword search resilient via `searchIconsDetailed` (stop-word/contraction filtering, non-`library_id` ranked FTS4 `AND` → plural-stemmed `AND` → interleaved offline synonyms → interleaved broad terms → `LIKE` fallback) with explicit **Regular Search** and **AI Search** buttons, keyboard `ImeAction.Search`, and a non-blank empty-state card so regular search always works with or without AI.
+- Handle `IconPluginContract.EXTRA_CONTEXT_TEXT` in `MainActivity` via `IconSearchQueryHelper.planContextSeed`: short simple phrases seed **Regular Search** directly; complex multi-line/sentence text auto-triggers **AI Search** only when an AI backend is ready (no-op when AI is unconfigured/off) and merges per-keyword hits round-robin via `interleaveIconGroups` (covered in `IconSearchAndSeedingTddTest`).
 - Bump `ASSET_INDEX_VERSION` in `IconIndexDatabase.kt` whenever `icons_index.db.z` schema or rows change so installed devices unpack cleanly while preserving `cached_icons`.
 
 ## Plugin Contract, Sanitizer & Security

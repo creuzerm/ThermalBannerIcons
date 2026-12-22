@@ -18,8 +18,10 @@ import com.creuzerm.thermalbanner.icons.ai.LanVisionIconBackend
 import com.creuzerm.thermalbanner.icons.ai.LiteRtLmIconBackend
 import com.creuzerm.thermalbanner.icons.ai.ModelDownloadManager
 import com.creuzerm.thermalbanner.icons.data.IconIndexDatabase
+import com.creuzerm.thermalbanner.icons.data.IconSearchQueryHelper
 import com.creuzerm.thermalbanner.icons.data.IndexedIcon
 import com.creuzerm.thermalbanner.icons.data.LibraryInfo
+import com.creuzerm.thermalbanner.icons.data.SeedSearchStrategy
 import com.creuzerm.thermalbanner.icons.fetch.IconFetcherAndCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -82,6 +84,7 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
     val uiState: StateFlow<CompanionUiState> = _uiState.asStateFlow()
 
     private var searchJob: Job? = null
+    private var aiSearchJob: Job? = null
     private var selectJob: Job? = null
 
     init {
@@ -94,7 +97,17 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
                 it.copy(
                     totalIndexedIcons = total,
                     libraries = libs,
-                    searchResults = initial,
+                    searchResults = if (
+                        it.searchQuery.isBlank() &&
+                        !it.isSearching &&
+                        !it.isExpandingTheme &&
+                        !it.isAiSearchActive &&
+                        it.searchResults.isEmpty()
+                    ) {
+                        initial
+                    } else {
+                        it.searchResults
+                    },
                     cachedIcons = cached
                 )
             }
@@ -114,11 +127,62 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update { it.copy(statusMessage = null) }
     }
 
+    fun seedPickerContext(rawContext: String?) {
+        val plan = IconSearchQueryHelper.planContextSeed(rawContext)
+        when (plan.strategy) {
+            SeedSearchStrategy.NONE -> Unit
+            SeedSearchStrategy.REGULAR_KEYWORD -> {
+                aiSearchJob?.cancel()
+                _uiState.update {
+                    it.copy(
+                        searchQuery = plan.queryText,
+                        isAiSearchActive = false,
+                        aiExpandedKeywords = emptyList(),
+                        isExpandingTheme = false
+                    )
+                }
+                scheduleSearch(immediate = true)
+            }
+            SeedSearchStrategy.AI_WHEN_AVAILABLE -> {
+                viewModelScope.launch {
+                    val backend = activeAiBackend()
+                    if (backend != null && backend.isReady()) {
+                        _uiState.update {
+                            it.copy(
+                                searchQuery = plan.queryText,
+                                isAiSearchActive = false,
+                                aiExpandedKeywords = emptyList()
+                            )
+                        }
+                        expandSearchWithAi(explicitQuery = plan.queryText, autoTriggered = true)
+                    }
+                }
+            }
+        }
+    }
+
+    fun selectAiKeyword(keyword: String) {
+        val clean = keyword.trim()
+        if (clean.isEmpty()) return
+        aiSearchJob?.cancel()
+        _uiState.update {
+            it.copy(
+                searchQuery = clean,
+                isAiSearchActive = false,
+                aiExpandedKeywords = emptyList(),
+                isExpandingTheme = false
+            )
+        }
+        scheduleSearch(immediate = true)
+    }
+
     fun runRegularSearchNow() {
+        aiSearchJob?.cancel()
         _uiState.update { state ->
             state.copy(
                 isAiSearchActive = false,
                 aiExpandedKeywords = emptyList(),
+                isExpandingTheme = false,
                 statusMessage = if (state.downloadingPresetId != null) state.statusMessage else null
             )
         }
@@ -126,18 +190,26 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun updateSearchQuery(query: String) {
+        aiSearchJob?.cancel()
         _uiState.update {
             it.copy(
                 searchQuery = query,
                 isAiSearchActive = false,
-                aiExpandedKeywords = emptyList()
+                aiExpandedKeywords = emptyList(),
+                isExpandingTheme = false
             )
         }
         scheduleSearch()
     }
 
     fun selectLibraryFilter(libraryId: String?) {
-        _uiState.update { it.copy(selectedLibraryId = libraryId) }
+        aiSearchJob?.cancel()
+        _uiState.update {
+            it.copy(
+                selectedLibraryId = libraryId,
+                isExpandingTheme = false
+            )
+        }
         scheduleSearch(immediate = true)
     }
 
@@ -357,40 +429,64 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun expandSearchWithAi() {
-        val raw = _uiState.value.searchQuery.trim()
+    fun expandSearchWithAi(
+        explicitQuery: String? = null,
+        autoTriggered: Boolean = false
+    ) {
+        val raw = (explicitQuery ?: _uiState.value.searchQuery).trim()
         if (raw.isBlank()) return
-        viewModelScope.launch {
+        searchJob?.cancel()
+        aiSearchJob?.cancel()
+        aiSearchJob = viewModelScope.launch {
             val backend = activeAiBackend()
             if (backend == null || !backend.isReady()) {
-                _uiState.update {
-                    it.copy(
-                        statusMessage = "Regular keyword search works offline without AI. To enable AI Search, configure LiteRT-LM or a LAN server in the Local AI tab."
-                    )
+                if (!autoTriggered) {
+                    _uiState.update {
+                        it.copy(
+                            statusMessage = "Regular keyword search works offline without AI. To enable AI Search, configure LiteRT-LM or a LAN server in the Local AI tab."
+                        )
+                    }
                 }
                 return@launch
             }
-            _uiState.update { it.copy(isExpandingTheme = true) }
+            _uiState.update { it.copy(isExpandingTheme = true, isSearching = true) }
             runCatching {
                 val keywords = backend.expandThemeSearch(raw)
                 val lib = _uiState.value.selectedLibraryId
-                val merged = mutableListOf<IndexedIcon>()
-                val seen = HashSet<String>()
-                withContext(Dispatchers.IO) {
-                    for (hit in database.searchIconsDetailed(raw, lib, limit = 30).results) {
-                        if (seen.add(hit.iconId)) merged.add(hit)
-                    }
-                    for (kw in keywords) {
-                        for (hit in database.searchIcons(kw, lib, limit = 15)) {
-                            if (seen.add(hit.iconId)) merged.add(hit)
+                val isSimpleQuery = IconSearchQueryHelper.planContextSeed(raw).strategy == SeedSearchStrategy.REGULAR_KEYWORD
+                val merged = withContext(Dispatchers.IO) {
+                    val groups = mutableListOf<List<IndexedIcon>>()
+                    if (isSimpleQuery) {
+                        val exactOutcome = database.searchIconsDetailed(raw, lib, limit = 16)
+                        if (exactOutcome.results.isNotEmpty() &&
+                            !exactOutcome.usedBroadMatch &&
+                            exactOutcome.matchedRelatedTerms.isEmpty()
+                        ) {
+                            groups.add(exactOutcome.results)
                         }
                     }
+                    var keywordGroupsWithHits = 0
+                    for (kw in keywords) {
+                        val hits = database.searchForKeywordWithFallback(kw, lib, limit = 12)
+                        if (hits.isNotEmpty()) {
+                            groups.add(hits)
+                            keywordGroupsWithHits++
+                        }
+                    }
+                    if (keywordGroupsWithHits < 2) {
+                        val fallback = database.searchIconsDetailed(raw, lib, limit = 30).results
+                        if (fallback.isNotEmpty()) {
+                            groups.add(fallback)
+                        }
+                    }
+                    IconSearchQueryHelper.interleaveIconGroups(groups, limit = 80)
                 }
                 keywords to merged
             }.onSuccess { (keywords, merged) ->
                 _uiState.update {
                     it.copy(
                         isExpandingTheme = false,
+                        isSearching = false,
                         searchResults = if (merged.isNotEmpty()) merged else it.searchResults,
                         isAiSearchActive = keywords.isNotEmpty(),
                         aiExpandedKeywords = keywords,
@@ -407,6 +503,7 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
                 _uiState.update {
                     it.copy(
                         isExpandingTheme = false,
+                        isSearching = false,
                         statusMessage = "AI theme search failed: ${err.message}"
                     )
                 }

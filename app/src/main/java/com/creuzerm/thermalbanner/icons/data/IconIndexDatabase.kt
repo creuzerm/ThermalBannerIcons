@@ -143,53 +143,105 @@ class IconIndexDatabase(private val context: Context) {
         limit: Int = 80,
         offset: Int = 0
     ): IconSearchOutcome {
-        val tokens = IconSearchQueryHelper.extractTokens(query)
-        if (query.isBlank() || tokens.isEmpty()) {
+        val rawTokens = IconSearchQueryHelper.extractTokens(query)
+        if (query.isBlank() || rawTokens.isEmpty()) {
             return IconSearchOutcome(
-                results = runFtsQuery(null, libraryId, cachedOnly, limit, offset)
+                results = runFtsQuery(
+                    ftsExpr = null,
+                    matchTokens = emptyList(),
+                    requireAllTokens = false,
+                    libraryId = libraryId,
+                    cachedOnly = cachedOnly,
+                    limit = limit,
+                    offset = offset
+                )
             )
         }
 
-        val tier1Expr = IconSearchQueryHelper.buildSafeFtsQuery(query)
+        val contentTokens = IconSearchQueryHelper.extractContentTokens(query, maxTokens = 12)
+        val tier1Expr = IconSearchQueryHelper.buildSafeFtsQueryFromTokens(contentTokens)
         if (tier1Expr.isNotEmpty()) {
-            val tier1 = runFtsQuery(tier1Expr, libraryId, cachedOnly, limit, offset)
+            val tier1 = runFtsQuery(
+                ftsExpr = tier1Expr,
+                matchTokens = contentTokens,
+                requireAllTokens = true,
+                libraryId = libraryId,
+                cachedOnly = cachedOnly,
+                limit = limit,
+                offset = offset
+            )
             if (tier1.isNotEmpty()) {
                 return IconSearchOutcome(results = tier1)
             }
         }
 
-        val tier2Expr = IconSearchQueryHelper.buildStemmedFtsQuery(query)
+        val stemmedTokens = contentTokens.map(IconSearchQueryHelper::stemToken).distinct()
+        val tier2Expr = IconSearchQueryHelper.buildSafeFtsQueryFromTokens(stemmedTokens)
         if (tier2Expr.isNotEmpty() && tier2Expr != tier1Expr) {
-            val tier2 = runFtsQuery(tier2Expr, libraryId, cachedOnly, limit, offset)
+            val tier2 = runFtsQuery(
+                ftsExpr = tier2Expr,
+                matchTokens = stemmedTokens,
+                requireAllTokens = true,
+                libraryId = libraryId,
+                cachedOnly = cachedOnly,
+                limit = limit,
+                offset = offset
+            )
             if (tier2.isNotEmpty()) {
                 return IconSearchOutcome(results = tier2)
             }
         }
 
-        val synonyms = IconSearchQueryHelper.findOfflineSynonyms(query)
-        if (synonyms.isNotEmpty()) {
-            val synExpr = IconSearchQueryHelper.buildOrFtsQuery(synonyms)
-            if (synExpr.isNotEmpty()) {
-                val tier3 = runFtsQuery(synExpr, libraryId, cachedOnly, limit, offset)
-                if (tier3.isNotEmpty()) {
-                    return IconSearchOutcome(
-                        results = tier3,
-                        matchedRelatedTerms = synonyms
-                    )
-                }
+        val synonymsWithSources = IconSearchQueryHelper.findOfflineSynonyms(
+            query,
+            includeMatchedSourceTokens = true
+        )
+        val displaySynonyms = IconSearchQueryHelper.findOfflineSynonyms(
+            query,
+            includeMatchedSourceTokens = false
+        )
+        if (synonymsWithSources.isNotEmpty() && offset == 0) {
+            val synGroups = synonymsWithSources.take(12).map { term ->
+                searchSingleTokenRanked(term, libraryId, cachedOnly, limit = 12)
+            }
+            val tier3 = IconSearchQueryHelper.interleaveIconGroups(synGroups, limit = limit)
+            if (tier3.isNotEmpty()) {
+                return IconSearchOutcome(
+                    results = tier3,
+                    matchedRelatedTerms = displaySynonyms.ifEmpty { synonymsWithSources }
+                )
             }
         }
 
-        val stemmedTokens = tokens.map(IconSearchQueryHelper::stemToken)
-        val broadTerms = (tokens + stemmedTokens + synonyms).distinct()
-        if (broadTerms.size > 1) {
+        val broadTerms = (contentTokens + stemmedTokens + synonymsWithSources).distinct().take(12)
+        if (broadTerms.isNotEmpty() && offset == 0) {
+            val broadGroups = broadTerms.map { term ->
+                searchSingleTokenRanked(term, libraryId, cachedOnly, limit = 12)
+            }
+            val tier4 = IconSearchQueryHelper.interleaveIconGroups(broadGroups, limit = limit)
+            if (tier4.isNotEmpty()) {
+                return IconSearchOutcome(
+                    results = tier4,
+                    matchedRelatedTerms = displaySynonyms,
+                    usedBroadMatch = true
+                )
+            }
+        } else if (broadTerms.size > 1) {
             val broadExpr = IconSearchQueryHelper.buildOrFtsQuery(broadTerms)
             if (broadExpr.isNotEmpty()) {
-                val tier4 = runFtsQuery(broadExpr, libraryId, cachedOnly, limit, offset)
-                if (tier4.isNotEmpty()) {
+                val tier4Paged = runFtsQuery(
+                    ftsExpr = broadExpr,
+                    matchTokens = broadTerms,
+                    requireAllTokens = false,
+                    libraryId = libraryId,
+                    cachedOnly = cachedOnly,
+                    limit = limit,
+                    offset = offset
+                )
+                if (tier4Paged.isNotEmpty()) {
                     return IconSearchOutcome(
-                        results = tier4,
-                        matchedRelatedTerms = synonyms,
+                        results = tier4Paged,
+                        matchedRelatedTerms = displaySynonyms,
                         usedBroadMatch = true
                     )
                 }
@@ -207,8 +259,71 @@ class IconIndexDatabase(private val context: Context) {
         return IconSearchOutcome(results = emptyList())
     }
 
+    fun searchForKeywordWithFallback(
+        keyword: String,
+        libraryId: String? = null,
+        limit: Int = 12
+    ): List<IndexedIcon> {
+        val tokens = IconSearchQueryHelper.extractContentTokens(keyword, maxTokens = 4)
+        if (tokens.isEmpty()) return emptyList()
+
+        if (tokens.size > 1) {
+            val andExpr = IconSearchQueryHelper.buildSafeFtsQueryFromTokens(tokens)
+            val multiHits = runFtsQuery(
+                ftsExpr = andExpr,
+                matchTokens = tokens,
+                requireAllTokens = true,
+                libraryId = libraryId,
+                cachedOnly = false,
+                limit = limit,
+                offset = 0
+            )
+            if (multiHits.isNotEmpty()) return multiHits
+        }
+
+        val primary = tokens.first()
+        val direct = searchSingleTokenRanked(primary, libraryId, cachedOnly = false, limit = limit)
+        if (direct.isNotEmpty()) return direct
+
+        val stemmed = IconSearchQueryHelper.stemToken(primary)
+        if (stemmed != primary) {
+            val stemHits = searchSingleTokenRanked(stemmed, libraryId, cachedOnly = false, limit = limit)
+            if (stemHits.isNotEmpty()) return stemHits
+        }
+
+        val synTerms = IconSearchQueryHelper.findOfflineSynonyms(primary, includeMatchedSourceTokens = false)
+        if (synTerms.isNotEmpty()) {
+            val synGroups = synTerms.take(4).map { syn ->
+                searchSingleTokenRanked(syn, libraryId, cachedOnly = false, limit = maxOf(4, limit / 2))
+            }
+            val merged = IconSearchQueryHelper.interleaveIconGroups(synGroups, limit = limit)
+            if (merged.isNotEmpty()) return merged
+        }
+        return emptyList()
+    }
+
+    private fun searchSingleTokenRanked(
+        token: String,
+        libraryId: String?,
+        cachedOnly: Boolean,
+        limit: Int
+    ): List<IndexedIcon> {
+        val clean = IconSearchQueryHelper.extractTokens(token).firstOrNull() ?: return emptyList()
+        return runFtsQuery(
+            ftsExpr = "$clean*",
+            matchTokens = listOf(clean),
+            requireAllTokens = true,
+            libraryId = libraryId,
+            cachedOnly = cachedOnly,
+            limit = limit,
+            offset = 0
+        )
+    }
+
     private fun runFtsQuery(
         ftsExpr: String?,
+        matchTokens: List<String>,
+        requireAllTokens: Boolean,
         libraryId: String?,
         cachedOnly: Boolean,
         limit: Int,
@@ -228,6 +343,21 @@ class IconIndexDatabase(private val context: Context) {
         if (!ftsExpr.isNullOrBlank()) {
             whereClauses.add("icons_fts MATCH ?")
         }
+
+        val cleanMatch = matchTokens.flatMap(IconSearchQueryHelper::extractTokens).distinct().take(12)
+        if (cleanMatch.isNotEmpty()) {
+            val tokenGuards = cleanMatch.map { tok ->
+                val pat = "%$tok%"
+                args.add(pat)
+                args.add(pat)
+                args.add(pat)
+                args.add(pat)
+                "(LOWER(i.display_name) LIKE ? OR LOWER(i.name) LIKE ? OR LOWER(i.tags) LIKE ? OR LOWER(i.category) LIKE ?)"
+            }
+            val joinOp = if (requireAllTokens) " AND " else " OR "
+            whereClauses.add("(" + tokenGuards.joinToString(joinOp) + ")")
+        }
+
         if (!libraryId.isNullOrBlank()) {
             whereClauses.add("i.library_id = ?")
             args.add(libraryId)
@@ -239,8 +369,35 @@ class IconIndexDatabase(private val context: Context) {
         val whereSql = if (whereClauses.isEmpty()) "" else "WHERE " + whereClauses.joinToString(" AND ")
         val orderSql = when {
             cachedOnly -> "ORDER BY COALESCE(c.pinned, 0) DESC, COALESCE(c.last_used_at_ms, 0) DESC"
+            cleanMatch.size == 1 -> {
+                val tok = cleanMatch.first()
+                args.add(tok)
+                args.add(tok)
+                args.add("$tok%")
+                args.add("$tok%")
+                args.add("%$tok%")
+                args.add("%$tok%")
+                """
+                ORDER BY
+                  CASE
+                    WHEN LOWER(i.display_name) = ? OR LOWER(i.name) = ? THEN 0
+                    WHEN LOWER(i.display_name) LIKE ? OR LOWER(i.name) LIKE ? THEN 1
+                    WHEN LOWER(i.display_name) LIKE ? OR LOWER(i.name) LIKE ? THEN 2
+                    ELSE 3
+                  END ASC,
+                  length(i.display_name) ASC,
+                  i.display_name ASC
+                """.trimIndent()
+            }
             !ftsExpr.isNullOrBlank() -> "ORDER BY length(i.display_name) ASC, i.display_name ASC"
             else -> "ORDER BY (c.icon_id IS NOT NULL) DESC, i.rowid ASC"
+        }
+
+        val useKotlinRanker = offset == 0 && cleanMatch.isNotEmpty() && !cachedOnly
+        val queryLimit = if (useKotlinRanker) {
+            maxOf(limit * 3, 200).coerceAtMost(350)
+        } else {
+            limit.coerceIn(1, 500)
         }
 
         val sql = """
@@ -257,7 +414,7 @@ class IconIndexDatabase(private val context: Context) {
             $orderSql
             LIMIT ? OFFSET ?
         """.trimIndent()
-        args.add(limit.coerceIn(1, 500).toString())
+        args.add(queryLimit.toString())
         args.add(offset.coerceAtLeast(0).toString())
 
         val out = mutableListOf<IndexedIcon>()
@@ -266,7 +423,11 @@ class IconIndexDatabase(private val context: Context) {
                 out.add(readIndexedIconRow(c))
             }
         }
-        return out
+        return if (useKotlinRanker) {
+            IconSearchQueryHelper.rankIcons(out, cleanMatch, limit.coerceIn(1, 500))
+        } else {
+            out
+        }
     }
 
     private fun runLikeFallbackQuery(
@@ -329,7 +490,11 @@ class IconIndexDatabase(private val context: Context) {
                 out.add(readIndexedIconRow(c))
             }
         }
-        return out
+        return if (offset == 0 && !cachedOnly) {
+            IconSearchQueryHelper.rankIcons(out, cleanTokens, limit.coerceIn(1, 500))
+        } else {
+            out
+        }
     }
 
     fun getIconById(iconId: String): IndexedIcon? {

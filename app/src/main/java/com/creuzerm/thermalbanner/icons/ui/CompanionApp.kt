@@ -201,7 +201,8 @@ fun CompanionApp(
                         onQueryChange = viewModel::updateSearchQuery,
                         onRunRegularSearch = viewModel::runRegularSearchNow,
                         onSelectLibrary = viewModel::selectLibraryFilter,
-                        onExpandThemeAi = viewModel::expandSearchWithAi,
+                        onExpandThemeAi = { viewModel.expandSearchWithAi() },
+                        onSelectAiKeyword = viewModel::selectAiKeyword,
                         onSelectIcon = viewModel::selectIcon,
                         onClearSelected = viewModel::clearSelectedIcon,
                         onTogglePin = viewModel::togglePinned,
@@ -243,6 +244,7 @@ private fun BrowseTab(
     onRunRegularSearch: () -> Unit,
     onSelectLibrary: (String?) -> Unit,
     onExpandThemeAi: () -> Unit,
+    onSelectAiKeyword: (String) -> Unit,
     onSelectIcon: (IndexedIcon) -> Unit,
     onClearSelected: () -> Unit,
     onTogglePin: (String) -> Unit,
@@ -259,8 +261,9 @@ private fun BrowseTab(
         OutlinedTextField(
             value = state.searchQuery,
             onValueChange = onQueryChange,
-            label = { Text("Search icons by keyword (e.g. dog, crown, rocket)") },
-            singleLine = true,
+            label = { Text("Search icons or banner theme (e.g. dog, crown, party)") },
+            singleLine = false,
+            maxLines = 3,
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Keyword search") },
             trailingIcon = {
                 if (state.searchQuery.isNotEmpty()) {
@@ -354,6 +357,25 @@ private fun BrowseTab(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (state.isAiSearchActive && state.aiExpandedKeywords.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    state.aiExpandedKeywords.forEach { kw ->
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                focusManager.clearFocus()
+                                onSelectAiKeyword(kw)
+                            },
+                            label = { Text(kw) }
+                        )
+                    }
+                }
+            }
         }
 
         state.selectedIcon?.let { selected ->

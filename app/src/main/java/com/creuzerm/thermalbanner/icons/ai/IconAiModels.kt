@@ -1,5 +1,6 @@
 package com.creuzerm.thermalbanner.icons.ai
 
+import com.creuzerm.thermalbanner.icons.data.IconSearchQueryHelper
 import org.json.JSONObject
 
 enum class AiBackendMode(val displayName: String) {
@@ -129,11 +130,25 @@ object AiResponseParser {
         """.trimIndent()
     }
 
-    fun buildThemeSearchPrompt(themeQuery: String): String = """
-        Convert this banner theme into 6 to 10 simple single-word icon keywords for searching an icon library.
-        Theme: "$themeQuery"
-        Return STRICT JSON only: {"keywords": ["word1", "word2", ...]}
-    """.trimIndent()
+    fun buildThemeSearchPrompt(themeQuery: String): String {
+        val cleanedTheme = themeQuery
+            .replace("\"\"\"", "\"")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(600)
+        return """
+            You select search keywords for a monochrome icon library (Material, Tabler, Game-icons, Emoji) to illustrate a printed thermal banner or label.
+            Read the full banner/label text—including humor, idioms, checklists, or warnings—and output 6 to 10 concrete, drawable single-word icon nouns.
+
+            Rules:
+            - Translate abstract concepts, jokes, rules, or slang into concrete visual objects or symbols (e.g., rules/guidelines -> "checklist", "warning"; trouble/arrest/jail -> "handcuffs", "prison", "siren"; court/judge -> "gavel"; medical/injury -> "hospital", "ambulance"; party/celebration -> "cake", "balloon"; storage/tools -> "box", "wrench").
+            - Never output abstract filler words, negations ("no", "not", "dont", "stay", "never"), or weekdays ("monday").
+            - Order keywords from the strongest overarching banner symbol first to specific visual highlights.
+            - Return STRICT JSON only: {"keywords": ["word1", "word2", ...]}
+
+            Banner/Label Text: "$cleanedTheme"
+        """.trimIndent()
+    }
 
     fun extractJsonBlock(raw: String): String {
         val trimmed = raw.trim()
@@ -206,8 +221,13 @@ object AiResponseParser {
             val arr = obj.optJSONArray("keywords") ?: return emptyList()
             buildList {
                 for (i in 0 until arr.length()) {
-                    val token = arr.optString(i).trim().lowercase()
-                    if (token.length >= 2) add(token)
+                    val entry = arr.optString(i).trim()
+                    if (entry.isEmpty()) continue
+                    for (token in IconSearchQueryHelper.extractTokens(entry)) {
+                        if (token.length >= 2 && !IconSearchQueryHelper.isStopWord(token)) {
+                            add(token)
+                        }
+                    }
                 }
             }.distinct().take(10)
         }.getOrDefault(emptyList())

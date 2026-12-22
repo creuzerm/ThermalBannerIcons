@@ -39,6 +39,9 @@ class MainActivity : ComponentActivity() {
 
         val isPicker = intent?.action == IconPluginContract.ACTION_PICK_ICON && callingActivity != null
         viewModel.setPickerMode(isPicker)
+        if (isPicker && savedInstanceState == null) {
+            viewModel.seedPickerContext(intent?.getStringExtra(IconPluginContract.EXTRA_CONTEXT_TEXT))
+        }
 
         setContent {
             CompanionApp(
@@ -53,7 +56,11 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        viewModel.setPickerMode(intent.action == IconPluginContract.ACTION_PICK_ICON && callingActivity != null)
+        val isPicker = intent.action == IconPluginContract.ACTION_PICK_ICON && callingActivity != null
+        viewModel.setPickerMode(isPicker)
+        if (isPicker) {
+            viewModel.seedPickerContext(intent.getStringExtra(IconPluginContract.EXTRA_CONTEXT_TEXT))
+        }
     }
 
     private fun finishWithPickedIcon(icon: IndexedIcon) {
