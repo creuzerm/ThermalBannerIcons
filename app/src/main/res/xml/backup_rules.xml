@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older. Keep in step with data_extraction_rules.xml. -->
+<full-backup-content>
+    <!-- The optional LAN vision server's address and API key never leave the device. -->
+    <exclude domain="sharedpref" path="companion_ai_prefs.xml" />
+</full-backup-content>

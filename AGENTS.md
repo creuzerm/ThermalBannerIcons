@@ -1,5 +1,8 @@
 # Thermal Banner Icons — Project Invariants & Runbook
-[Scope: com.creuzerm.thermalbanner.icons | Budget: <60 lines | Release: Obtainium APK + .sha256]
+[Scope: com.creuzerm.thermalbanner.icons | Budget: <60 lines | Release: Obtainium APK + .sha256 + attestation]
+
+## Working Together
+- This file is the single source of agent rules (Claude, Antigravity and others). `TODO.md` is the only work list: claim an item before starting, work on a topic branch, and update `TODO.md` in the same change. Say plainly what was not tried on a real device.
 
 ## Pinned Toolchain & LiteRT-LM ABI
 - Pin Gradle `8.7` (`org.gradle.jvmargs=-Xmx4096m`), AGP `8.5.2`, Kotlin + Compose plugin `2.2.21`, `compileSdk = 34`, `buildToolsVersion = "34.0.0"`, and `com.google.ai.edge.litertlm:litertlm-android:0.16.1`.
@@ -19,6 +22,8 @@
 
 ## Optional Local AI & Zero-PII Rules
 - AI inspection defaults to **Off**; `LanVisionConfig` defaults to disabled and blank (never hardcode personal LAN IPs, paths, or credentials).
-- `ModelDownloadManager` must verify HTTP redirects, `downloaded >= total`, and conservative `minExpectedBytes` (below live Hugging Face `Content-Length`), and handle HTTP `416` by promoting `.part` when `existing == Content-Range` total or deleting `.part` and retrying from byte `0`.
+- `ModelDownloadManager` must follow redirects only to `https://` (`resolveRedirectUrl`; the app allows cleartext for the LAN server, so this is the only guard against a downgraded download), accept only plain model file names (`isSafeModelFileName`), verify `downloaded >= total`, and conservative `minExpectedBytes` (below live Hugging Face `Content-Length`), and handle HTTP `416` by promoting `.part` when `existing == Content-Range` total or deleting `.part` and retrying from byte `0`.
+- Keep `companion_ai_prefs.xml` (LAN URL and API key) excluded from backup and device transfer in `res/xml/backup_rules.xml` and `data_extraction_rules.xml`.
 - Keep `LiteRtLmIconBackend` `maxNumTokens = 2048` with a compact vision prompt (omitting raw SVG dumps when preview PNG bytes are attached) and a 4-step GPU/CPU fallback ladder.
+- Workflows default to `permissions: contents: read`, grant write scopes per job, check out with `persist-credentials: false`, pass `${{ }}` values into `run:` through `env:`, and give signing secrets only to the build step. `release.yml` must fail without signing secrets.
 - Verify changes with `.\gradlew.bat clean testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon` (0 failures, 0 skipped).

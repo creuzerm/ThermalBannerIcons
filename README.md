@@ -43,7 +43,11 @@ Track and update directly in **[Obtainium](https://github.com/ImranR98/Obtainium
 ```text
 https://github.com/creuzerm/ThermalBannerIcons
 ```
-Every tagged release (`vX.Y.Z`) ships `ThermalBannerIcons-vX.Y.Z.apk` and `ThermalBannerIcons-vX.Y.Z.apk.sha256`.
+Every tagged release (`vX.Y.Z`) ships `ThermalBannerIcons-vX.Y.Z.apk` and `ThermalBannerIcons-vX.Y.Z.apk.sha256`. Releases made after December 23, 2026 also carry a GitHub build-provenance attestation: `gh attestation verify ThermalBannerIcons-vX.Y.Z.apk --repo creuzerm/ThermalBannerIcons`.
+
+Releases are always signed with the same key, so Obtainium updates install in place; the release workflow fails rather than publish an APK signed with any other key.
+
+> **Sideloading and Android developer verification:** Google has announced that certified Android devices will require sideloaded apps to come from verified developers, rolling out from 2026. This app is distributed outside Google Play, so check Google's current guidance on installing apps from unverified developers if a future Android update blocks installing or updating it.
 
 ---
 
@@ -52,7 +56,8 @@ Every tagged release (`vX.Y.Z`) ships `ThermalBannerIcons-vX.Y.Z.apk` and `Therm
 AI inspection is **off by default** and never required to search, fetch, sanitize, or send icons to Thermal Banner Printer.
 
 - **On-Device LiteRT-LM:** Download or pick a `.litertlm` model (e.g., `gemma-4-E2B-it.litertlm` ~2.48 GB, `gemma-4-E4B-it.litertlm` ~3.49 GB, or a custom `.litertlm` file) into app-private external storage (`Android/data/com.creuzerm.thermalbanner.icons/files/models/`). Uses Adreno OpenCL GPU acceleration with automatic CPU fallback.
-- **Optional LAN Vision Endpoint:** Advanced settings allow pointing to a user-owned local Ollama (`/api/chat`) or OpenAI-compatible (`/v1/chat/completions`) vision server (blank and disabled by default).
+- **Optional LAN Vision Endpoint:** Advanced settings allow pointing to a user-owned local Ollama (`/api/chat`) or OpenAI-compatible (`/v1/chat/completions`) vision server (blank and disabled by default). Its address and API key are kept out of Android backups and device transfers. An `http://` address sends icons and the API key unencrypted across your network, so prefer `https://` where the server supports it.
+- **Download safety:** model downloads follow redirects only to `https://` addresses, and model file names cannot point outside the models folder.
 
 ### Smart Search & Context Seeding
 
@@ -70,3 +75,12 @@ python scripts/build_icon_index.py
 # 2. Configure local.properties with sdk.dir=... and run tests + builds
 .\gradlew.bat clean testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon
 ```
+
+On Linux or macOS use `./gradlew` with the same tasks.
+
+### CI & Releases
+- **[CI](.github/workflows/ci.yml)** runs unit tests, Android Lint and debug/release builds on every push and pull request to `main`.
+- **[Release](.github/workflows/release.yml)** runs on `v*` tags (or manual dispatch). It checks the tag looks like `vX.Y.Z` with minor and patch at 99 or below, fails if the signing secrets are missing, runs tests and lint, builds the signed APK, attests its provenance and publishes it with a `.sha256` file.
+- Both workflows use a read-only token by default (the release job alone can write releases and attestations), don't keep checkout credentials, and pass tag names and secrets through environment variables rather than pasting them into scripts.
+
+Open work is tracked in [TODO.md](TODO.md).
