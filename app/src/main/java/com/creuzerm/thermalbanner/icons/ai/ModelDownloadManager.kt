@@ -30,12 +30,13 @@ class ModelDownloadManager(private val context: Context) {
             ?: emptyList()
 
     fun resolveModelFile(fileName: String?): File? {
-        if (fileName.isNullOrBlank()) return null
+        if (!isSafeModelFileName(fileName)) return null
         val f = File(modelsDir(), fileName)
         return if (f.exists() && f.isFile) f else null
     }
 
     fun deleteModel(fileName: String): Boolean {
+        if (!isSafeModelFileName(fileName)) return false
         val target = File(modelsDir(), fileName)
         return target.exists() && target.delete()
     }
@@ -152,7 +153,7 @@ class ModelDownloadManager(private val context: Context) {
                 val loc = conn.getHeaderField("Location")
                 conn.disconnect()
                 require(!loc.isNullOrBlank()) { "Redirect missing Location header" }
-                currentUrl = URL(URL(currentUrl), loc).toString()
+                currentUrl = resolveRedirectUrl(currentUrl, loc)
             } else {
                 return conn
             }
@@ -161,6 +162,25 @@ class ModelDownloadManager(private val context: Context) {
     }
 
     companion object {
+        /**
+         * Follows one redirect, refusing any hop off HTTPS. The app allows cleartext traffic for
+         * the optional LAN vision server, so without this check a redirect could quietly switch a
+         * multi-gigabyte model download to plain HTTP, where it could be tampered with.
+         */
+        fun resolveRedirectUrl(currentUrl: String, location: String): String {
+            val next = URL(URL(currentUrl), location)
+            require(next.protocol.equals("https", ignoreCase = true)) {
+                "Refusing to follow a model download redirect to a non-HTTPS address"
+            }
+            return next.toString()
+        }
+
+        /** A plain file name inside the models folder: no folders, no "." or "..". */
+        fun isSafeModelFileName(name: String?): Boolean =
+            !name.isNullOrBlank() &&
+                name.matches(Regex("[A-Za-z0-9._-]+")) &&
+                name.any { it != '.' }
+
         fun parseContentRangeTotal(header: String?): Long? {
             if (header.isNullOrBlank()) return null
             val slashIdx = header.lastIndexOf('/')

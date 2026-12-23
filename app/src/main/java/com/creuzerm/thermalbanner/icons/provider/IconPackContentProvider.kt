@@ -128,7 +128,8 @@ class IconPackContentProvider : ContentProvider() {
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
         if (matcher.match(uri) != CODE_ICON_ITEM) return null
-        require(mode.contains("r")) { "Read-only provider" }
+        // Read-only: refuse "rw", "w" and friends rather than quietly handing back a read-only file.
+        require(mode == "r") { "Read-only provider" }
         val encodedId = uri.lastPathSegment ?: return null
         val iconId = Uri.decode(encodedId)
         val icon = database.getIconById(iconId) ?: return null
