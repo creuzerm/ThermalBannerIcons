@@ -16,11 +16,11 @@ To claim an item, put your name and branch next to it and push that change befor
 ## Maintenance
 - **Toolchain refresh:** AGP 8.5.2, Gradle 8.7, `compileSdk`/`targetSdk` 34 and the AndroidX libraries are a year or more old (Kotlin is already 2.2.21). Update with ThermalBannerPrinter, PrintImposer and ezsign, which share the same setup.
 - **Pin GitHub Actions to commit SHAs** (version in a comment). `.github/dependabot.yml` is in place and will keep the pins current.
-- **Release concurrency key:** use `github.ref_name` instead of `github.ref` in `release.yml`'s `concurrency.group`, so a tag push and a manual run for the same tag share one group. PR #2 (release tag box), which edits the same file, is merged, so this can go in now.
 - **Gradle wrapper checksum:** add `distributionSha256Sum` to `gradle/wrapper/gradle-wrapper.properties` from the official Gradle checksum page, ideally with the toolchain refresh.
 - **Tests:** add a test for the picker flow (`ACTION_PICK_ICON` result) and for `openFile` on a real icon, which needs the FTS4 index to load under Robolectric.
 
 ## Done
+- 2026-12-24 (`claude`): Release concurrency key uses `github.ref_name`, so a tag push and a manual run for the same tag share one group (from a Codex review on PR #1).
 - 2026-12-24 (`claude`): Added `.github/dependabot.yml`: one grouped pull request a month for GitHub Actions, and up to two for Gradle (build tools, libraries). Gradle ones are paused (`open-pull-requests-limit: 0`) until the toolchain refresh merges; set the limit to 5 in that change.
 - 2026-12-24 (`claude`): Robolectric tests for `IconPackContentProvider`: types match the contract, every mode but read is refused, paths outside the contract open nothing, and writes throw.
 - 2026-12-23 (`claude`): The manual release form no longer starts with `v1.0.0`, an already published release, in its tag box. The box is now empty and has to be filled in. Typing an old tag still replaces that release's files.
