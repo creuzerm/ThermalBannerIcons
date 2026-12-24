@@ -16,10 +16,10 @@ To claim an item, put your name and branch next to it and push that change befor
 ## Maintenance
 - **Raise `targetSdk` above 34.** `targetSdk` stays at 34, which sideloading allows, because raising it changes behaviour. 35 makes every screen draw edge to edge; 36 turns on predictive back and ignores fixed orientation and size limits on large screens. Check the icon picker and model downloads on a phone afterwards.
 - **Pin GitHub Actions to commit SHAs** (version in a comment). `.github/dependabot.yml` is in place and will keep the pins current.
-- **Release concurrency key:** use `github.ref_name` instead of `github.ref` in `release.yml`'s `concurrency.group`, so a tag push and a manual run for the same tag share one group. PR #2 (release tag box), which edits the same file, is merged, so this can go in now.
 - **Tests:** add a test for the picker flow (`ACTION_PICK_ICON` result) and for `openFile` on a real icon, which needs the FTS4 index to load under Robolectric.
 
 ## Done
+- 2026-12-24 (`claude`): Release concurrency key uses `github.ref_name`, so a tag push and a manual run for the same tag share one group (from a Codex review on PR #1).
 - 2026-12-24 (`claude`): Debug builds have their own app ID (`.debug`), name and provider authority, so a test build installs beside the released app and leaves its data alone. The release keeps its app ID and authority; CI now checks both on the release APK. Not tried on a phone.
 - 2026-12-24 (`claude`): Build tools and libraries updated and Gradle download checksum added: AGP 9.4.1, Gradle 9.8.1 (with checksum), Kotlin 2.5.0, `compileSdk` 37.2, Compose BOM 2026.12.00 and current AndroidX libraries. LiteRT-LM stays pinned at 0.16.1. Same versions as the other three Android repos. Not tried on a phone; verified by CI only.
 - 2026-12-24 (`claude`): Added `.github/dependabot.yml`: one grouped pull request a month for GitHub Actions, and up to two for Gradle (build tools, libraries). The Gradle ones started with the build tools update.
