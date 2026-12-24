@@ -53,7 +53,7 @@ class IconPackContentProvider : ContentProvider() {
                 }.getOrDefault("1.0.0")
                 val total = runCatching { database.totalIconCount() }.getOrDefault(0)
                 cursor.addRow(
-                    arrayOf(
+                    arrayOf<Any>(
                         IconPluginContract.PACK_ID,
                         "Thermal Banner Icons (Companion)",
                         pkgVersion,
@@ -91,7 +91,7 @@ class IconPackContentProvider : ContentProvider() {
                     val recInvert = if (item.cached?.aiRecommendedInvert == true) 1 else 0
                     val recStyle = item.cached?.aiRecommendedStyle ?: item.defaultThermalHint
                     cursor.addRow(
-                        arrayOf(
+                        arrayOf<Any?>(
                             item.iconId,
                             item.displayName,
                             item.libraryId,
