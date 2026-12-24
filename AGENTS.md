@@ -5,7 +5,7 @@
 - This file is the single source of agent rules (Claude, Antigravity and others). `TODO.md` is the only work list: claim an item before starting, work on a topic branch, and update `TODO.md` in the same change. Say plainly what was not tried on a real device.
 
 ## Pinned Toolchain & LiteRT-LM ABI
-- Pin Gradle `8.7` (`org.gradle.jvmargs=-Xmx4096m`), AGP `8.5.2`, Kotlin + Compose plugin `2.2.21`, `compileSdk = 34`, `buildToolsVersion = "34.0.0"`, and `com.google.ai.edge.litertlm:litertlm-android:0.16.1`.
+- Pin Gradle `9.8.1` (`org.gradle.jvmargs=-Xmx4096m`), AGP `9.4.1`, Kotlin + Compose plugin `2.5.0`, `compileSdk` 37.2, `buildToolsVersion = "36.0.0"`, and `com.google.ai.edge.litertlm:litertlm-android:0.16.1`.
 - Keep OpenCL native libs (`libOpenCL.so`, `libOpenCL-car.so`, `libOpenCL-pixel.so`, `required="false"`) in `AndroidManifest.xml`.
 
 ## Offline FTS4 Index & Asset Packaging
