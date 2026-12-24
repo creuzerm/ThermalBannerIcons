@@ -17,6 +17,7 @@
 
 ## Plugin Contract, Sanitizer & Security
 - `IconPackContentProvider` must remain strictly read-only and override **both** `openFile` and `openAssetFile` (`content read` invokes `openFile`).
+- The provider authority is `${applicationId}.provider` in the manifest and `IconPluginContract.AUTHORITY`. In a release it must stay `com.creuzerm.thermalbanner.icons.provider` (CI checks it). Debug builds use the `.debug` app ID so they install beside a release.
 - Gate `ACTION_PICK_ICON` picker mode on `callingActivity != null`; standalone launches must offer `ACTION_SEND` **Share Icon** instead of exiting via `setResult`.
 - Enforce `CompanionSvgSanitizer` (JAXP allowlist, `currentColor` -> `#000000`, `1em` removal, Game-icons dark-background normalization) and Zip-Slip path checks before caching or serving any SVG.
 

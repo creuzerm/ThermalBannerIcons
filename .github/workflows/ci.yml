@@ -71,10 +71,22 @@ jobs:
           MANIFEST=$("$AAPT2" dump xmltree app/build/outputs/apk/debug/app-debug.apk --file AndroidManifest.xml)
           echo "$MANIFEST" | grep -q "com.creuzerm.thermalbanner.ACTION_ICON_PACK"
           echo "$MANIFEST" | grep -q "com.creuzerm.thermalbanner.ACTION_PICK_ICON"
-          echo "$MANIFEST" | grep -q "com.creuzerm.thermalbanner.icons.provider"
+          # Debug builds have their own app ID and authority, so they install beside a release.
+          echo "$MANIFEST" | grep -qF "com.creuzerm.thermalbanner.icons.debug.provider"
 
       - name: Verify Release APK build
         run: ./gradlew assembleRelease
+
+      - name: Verify release app ID and icon authority
+        shell: bash
+        run: |
+          AAPT2=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name aapt2 -type f | sort -V | tail -n 1)
+          test -n "$AAPT2"
+          APK=app/build/outputs/apk/release/app-release.apk
+          # The printer app and installed copies depend on these exact names.
+          test "$("$AAPT2" dump packagename "$APK")" = "com.creuzerm.thermalbanner.icons"
+          MANIFEST=$("$AAPT2" dump xmltree "$APK" --file AndroidManifest.xml)
+          echo "$MANIFEST" | grep -F 'authorities' | grep -qF '"com.creuzerm.thermalbanner.icons.provider"'
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4

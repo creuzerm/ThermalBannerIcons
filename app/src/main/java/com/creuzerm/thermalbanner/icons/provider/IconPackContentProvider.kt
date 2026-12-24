@@ -8,6 +8,7 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import com.creuzerm.thermalbanner.icons.BuildConfig
 import com.creuzerm.thermalbanner.icons.contract.IconPluginContract
 import com.creuzerm.thermalbanner.icons.data.IconIndexDatabase
 import com.creuzerm.thermalbanner.icons.fetch.IconFetcherAndCache
@@ -55,7 +56,7 @@ class IconPackContentProvider : ContentProvider() {
                 cursor.addRow(
                     arrayOf<Any>(
                         IconPluginContract.PACK_ID,
-                        "Thermal Banner Icons (Companion)",
+                        if (BuildConfig.DEBUG) "Thermal Banner Icons (Debug)" else "Thermal Banner Icons (Companion)",
                         pkgVersion,
                         1,
                         1,

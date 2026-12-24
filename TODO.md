@@ -20,6 +20,7 @@ To claim an item, put your name and branch next to it and push that change befor
 - **Tests:** add a test for the picker flow (`ACTION_PICK_ICON` result) and for `openFile` on a real icon, which needs the FTS4 index to load under Robolectric.
 
 ## Done
+- 2026-12-24 (`claude`): Debug builds have their own app ID (`.debug`), name and provider authority, so a test build installs beside the released app and leaves its data alone. The release keeps its app ID and authority; CI now checks both on the release APK. Not tried on a phone.
 - 2026-12-24 (`claude`): Build tools and libraries updated and Gradle download checksum added: AGP 9.4.1, Gradle 9.8.1 (with checksum), Kotlin 2.5.0, `compileSdk` 37.2, Compose BOM 2026.12.00 and current AndroidX libraries. LiteRT-LM stays pinned at 0.16.1. Same versions as the other three Android repos. Not tried on a phone; verified by CI only.
 - 2026-12-24 (`claude`): Added `.github/dependabot.yml`: one grouped pull request a month for GitHub Actions, and up to two for Gradle (build tools, libraries). The Gradle ones started with the build tools update.
 - 2026-12-24 (`claude`): Robolectric tests for `IconPackContentProvider`: types match the contract, every mode but read is refused, paths outside the contract open nothing, and writes throw.
