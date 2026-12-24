@@ -20,4 +20,5 @@ To claim an item, put your name and branch next to it and push that change befor
 - **Tests:** only pure-Kotlin unit tests exist. Add Robolectric tests for `IconPackContentProvider` (read-only modes, unknown icons) and the picker flow.
 
 ## Done
+- 2026-12-23 (`claude`): The manual release form no longer starts with `v1.0.0`, an already published release, in its tag box. The box is now empty and has to be filled in. Typing an old tag still replaces that release's files.
 - 2026-12-23 (`claude`): Code and security review. Model download redirects must stay on HTTPS; model file names can't leave the models folder; the content provider refuses write modes; the LAN server's address and API key stay out of backups. Release workflow fails without signing secrets, runs lint, validates the tag, keeps passwords to the build step and attests provenance; both workflows use read-only tokens. Not tried on a device; verified by CI only.
