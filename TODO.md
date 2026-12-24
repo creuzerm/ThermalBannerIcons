@@ -8,7 +8,7 @@ To claim an item, put your name and branch next to it and push that change befor
 - **Turn on Dependabot alerts and security updates** (Settings → Code security). They are off, so nothing warns about known problems in `litertlm-android`, `androidsvg-aar` or the AndroidX libraries.
 
 ## Security
-- **Verify model downloads by checksum.** Presets download from Hugging Face `resolve/main` URLs, which can change, and nothing checks the file beyond its size. Pin each preset to a commit (`resolve/<sha>`) and check a SHA-256 before using the file. The model is loaded by native LiteRT-LM code, so a tampered file matters.
+- **Verify model downloads by checksum.** (Not done on 2026-12-24: the cloud agent couldn't reach Hugging Face to read the files' hashes.) Presets download from Hugging Face `resolve/main` URLs, which can change, and nothing checks the file beyond its size. Pin each preset to a commit (`resolve/<sha>`) and check a SHA-256 before using the file. The model is loaded by native LiteRT-LM code, so a tampered file matters.
 - **Move models to internal storage.** On Android 8 and 9, `Android/data/.../files/models/` can be written by any app holding storage permission, so another app could swap a model. Moving to `filesDir` needs a one-time migration so users don't re-download gigabytes.
 - **Narrow cleartext traffic.** `android:usesCleartextTraffic="true"` exists for `http://` LAN vision servers but applies to the whole app. Consider a network security config, and warn in Advanced settings when the LAN address is `http://` or not a private address, since the API key travels with each request.
 - **`androidsvg-aar` 1.4** has had no release in years and parses SVGs from the internet. The sanitizer runs first; keep it that way and look for a maintained alternative.
@@ -16,8 +16,10 @@ To claim an item, put your name and branch next to it and push that change befor
 ## Maintenance
 - **Toolchain refresh:** AGP 8.5.2, Gradle 8.7, `compileSdk`/`targetSdk` 34 and the AndroidX libraries are a year or more old (Kotlin is already 2.2.21). Update with ThermalBannerPrinter, PrintImposer and ezsign, which share the same setup.
 - **Pin GitHub Actions to commit SHAs** (version in a comment) and add `.github/dependabot.yml` for `github-actions` and `gradle`.
+- **Release concurrency key:** use `github.ref_name` instead of `github.ref` in `release.yml`'s `concurrency.group`, so a tag push and a manual run for the same tag share one group. Wait until PR #2 (release tag box) is merged, since it edits the same file.
 - **Gradle wrapper checksum:** add `distributionSha256Sum` to `gradle/wrapper/gradle-wrapper.properties` from the official Gradle checksum page, ideally with the toolchain refresh.
-- **Tests:** only pure-Kotlin unit tests exist. Add Robolectric tests for `IconPackContentProvider` (read-only modes, unknown icons) and the picker flow.
+- **Tests:** add a test for the picker flow (`ACTION_PICK_ICON` result) and for `openFile` on a real icon, which needs the FTS4 index to load under Robolectric.
 
 ## Done
+- 2026-12-24 (`claude`): Robolectric tests for `IconPackContentProvider`: types match the contract, every mode but read is refused, paths outside the contract open nothing, and writes throw.
 - 2026-12-23 (`claude`): Code and security review. Model download redirects must stay on HTTPS; model file names can't leave the models folder; the content provider refuses write modes; the LAN server's address and API key stay out of backups. Release workflow fails without signing secrets, runs lint, validates the tag, keeps passwords to the build step and attests provenance; both workflows use read-only tokens. Not tried on a device; verified by CI only.

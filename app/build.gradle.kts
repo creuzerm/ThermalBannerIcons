@@ -88,6 +88,8 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // Robolectric tests need the merged manifest (for the content provider) and resources.
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -110,5 +112,8 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    testImplementation("org.robolectric:robolectric:4.13")
+    testImplementation("androidx.test:core-ktx:1.6.1")
+    testImplementation("androidx.test.ext:junit-ktx:1.2.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
