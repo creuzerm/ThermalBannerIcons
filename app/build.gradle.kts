@@ -113,7 +113,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
 
     implementation("com.caverock:androidsvg-aar:1.4")
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.16.1")
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20261213")
