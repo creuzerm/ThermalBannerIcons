@@ -8,6 +8,7 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import com.creuzerm.thermalbanner.icons.BuildConfig
 import com.creuzerm.thermalbanner.icons.contract.IconPluginContract
 import com.creuzerm.thermalbanner.icons.data.IconIndexDatabase
 import com.creuzerm.thermalbanner.icons.fetch.IconFetcherAndCache
@@ -53,9 +54,9 @@ class IconPackContentProvider : ContentProvider() {
                 }.getOrDefault("1.0.0")
                 val total = runCatching { database.totalIconCount() }.getOrDefault(0)
                 cursor.addRow(
-                    arrayOf(
+                    arrayOf<Any>(
                         IconPluginContract.PACK_ID,
-                        "Thermal Banner Icons (Companion)",
+                        if (BuildConfig.DEBUG) "Thermal Banner Icons (Debug)" else "Thermal Banner Icons (Companion)",
                         pkgVersion,
                         1,
                         1,
@@ -91,7 +92,7 @@ class IconPackContentProvider : ContentProvider() {
                     val recInvert = if (item.cached?.aiRecommendedInvert == true) 1 else 0
                     val recStyle = item.cached?.aiRecommendedStyle ?: item.defaultThermalHint
                     cursor.addRow(
-                        arrayOf(
+                        arrayOf<Any?>(
                             item.iconId,
                             item.displayName,
                             item.libraryId,

@@ -582,7 +582,7 @@ class IconIndexDatabase(private val context: Context) {
         val next = !current
         db.execSQL(
             "UPDATE cached_icons SET pinned = ? WHERE icon_id = ?",
-            arrayOf(if (next) 1 else 0, iconId)
+            arrayOf<Any>(if (next) 1 else 0, iconId)
         )
         return next
     }
@@ -600,7 +600,7 @@ class IconIndexDatabase(private val context: Context) {
                 ai_recommended_invert = ?
             WHERE icon_id = ?
             """.trimIndent(),
-            arrayOf(
+            arrayOf<Any>(
                 joinedTags,
                 review.summary,
                 review.recommendedStyle,

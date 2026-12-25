@@ -5,7 +5,7 @@
 - This file is the single source of agent rules (Claude, Antigravity and others). `TODO.md` is the only work list: claim an item before starting, work on a topic branch, and update `TODO.md` in the same change. Say plainly what was not tried on a real device.
 
 ## Pinned Toolchain & LiteRT-LM ABI
-- Pin Gradle `8.7` (`org.gradle.jvmargs=-Xmx4096m`), AGP `8.5.2`, Kotlin + Compose plugin `2.2.21`, `compileSdk = 34`, `buildToolsVersion = "34.0.0"`, and `com.google.ai.edge.litertlm:litertlm-android:0.16.1`.
+- Pin Gradle `9.8.1` (`org.gradle.jvmargs=-Xmx4096m`), AGP `9.4.1`, Kotlin + Compose plugin `2.5.0`, `compileSdk` 37.2, `buildToolsVersion = "36.0.0"`, and `com.google.ai.edge.litertlm:litertlm-android:0.16.1`.
 - Keep OpenCL native libs (`libOpenCL.so`, `libOpenCL-car.so`, `libOpenCL-pixel.so`, `required="false"`) in `AndroidManifest.xml`.
 
 ## Offline FTS4 Index & Asset Packaging
@@ -17,6 +17,7 @@
 
 ## Plugin Contract, Sanitizer & Security
 - `IconPackContentProvider` must remain strictly read-only and override **both** `openFile` and `openAssetFile` (`content read` invokes `openFile`).
+- The provider authority is `${applicationId}.provider` in the manifest and `IconPluginContract.AUTHORITY`. In a release it must stay `com.creuzerm.thermalbanner.icons.provider` (CI checks it). Debug builds use the `.debug` app ID so they install beside a release.
 - Gate `ACTION_PICK_ICON` picker mode on `callingActivity != null`; standalone launches must offer `ACTION_SEND` **Share Icon** instead of exiting via `setResult`.
 - Enforce `CompanionSvgSanitizer` (JAXP allowlist, `currentColor` -> `#000000`, `1em` removal, Game-icons dark-background normalization) and Zip-Slip path checks before caching or serving any SVG.
 

@@ -39,12 +39,12 @@
             </intent-filter>
             <meta-data
                 android:name="com.creuzerm.thermalbanner.ICON_PACK_AUTHORITY"
-                android:value="com.creuzerm.thermalbanner.icons.provider" />
+                android:value="${applicationId}.provider" />
         </activity>
 
         <provider
             android:name=".provider.IconPackContentProvider"
-            android:authorities="com.creuzerm.thermalbanner.icons.provider"
+            android:authorities="${applicationId}.provider"
             android:exported="true"
             android:grantUriPermissions="true">
             <intent-filter>

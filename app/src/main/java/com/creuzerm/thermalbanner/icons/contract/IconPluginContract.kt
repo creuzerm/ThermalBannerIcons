@@ -1,9 +1,15 @@
 package com.creuzerm.thermalbanner.icons.contract
 
+import com.creuzerm.thermalbanner.icons.BuildConfig
+
 object IconPluginContract {
     const val ACTION_ICON_PACK = "com.creuzerm.thermalbanner.ACTION_ICON_PACK"
     const val ACTION_PICK_ICON = "com.creuzerm.thermalbanner.ACTION_PICK_ICON"
-    const val AUTHORITY = "com.creuzerm.thermalbanner.icons.provider"
+    /**
+     * Same value as in the manifest: `com.creuzerm.thermalbanner.icons.provider` in a release.
+     * Debug builds have their own, because Android refuses two apps with the same authority.
+     */
+    const val AUTHORITY = BuildConfig.APPLICATION_ID + ".provider"
     const val PACK_ID = "com.creuzerm.thermalbanner.icons"
 
     const val EXTRA_TARGET_SURFACE = "com.creuzerm.thermalbanner.extra.TARGET_SURFACE"
