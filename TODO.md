@@ -10,7 +10,6 @@ To claim an item, put your name and branch next to it and push that change befor
 ## Security
 - **Verify model downloads by checksum.** (Not done on 2026-12-24: the cloud agent couldn't reach Hugging Face to read the files' hashes.) Presets download from Hugging Face `resolve/main` URLs, which can change, and nothing checks the file beyond its size. Pin each preset to a commit (`resolve/<sha>`) and check a SHA-256 before using the file. The model is loaded by native LiteRT-LM code, so a tampered file matters.
 - **Move models to internal storage.** On Android 8 and 9, `Android/data/.../files/models/` can be written by any app holding storage permission, so another app could swap a model. Moving to `filesDir` needs a one-time migration so users don't re-download gigabytes.
-- **Narrow cleartext traffic.** `android:usesCleartextTraffic="true"` exists for `http://` LAN vision servers but applies to the whole app. Consider a network security config, and warn in Advanced settings when the LAN address is `http://` or not a private address, since the API key travels with each request.
 - **`androidsvg-aar` 1.4** has had no release in years and parses SVGs from the internet. The sanitizer runs first; keep it that way and look for a maintained alternative.
 
 ## Maintenance
@@ -18,6 +17,7 @@ To claim an item, put your name and branch next to it and push that change befor
 - **Tests:** add a test for the picker flow (`ACTION_PICK_ICON` result) and for `openFile` on a real icon, which needs the FTS4 index to load under Robolectric.
 
 ## Done
+- 2026-12-25 (`claude`): With the owner's OK, plain `http://` for the vision server is accepted only for an address on your own network (`LanUrlPolicy`: private and loopback IPs, `localhost`, one-word names, `.local`, `.lan`, `.home.arpa`, `.internal`); anything else must use `https://`, and the settings field says why. The app-wide `usesCleartextTraffic` stays, because Android's network security config can't name IP ranges; every other connection already requires HTTPS. Covered by `LanUrlPolicyTest`. Not tried on a phone.
 - 2026-12-25 (`claude`): GitHub Actions pinned to full commit SHAs with the version in a comment; Dependabot keeps them current.
 - 2026-12-24 (`claude`): Release concurrency key uses `github.ref_name`, so a tag push and a manual run for the same tag share one group (from a Codex review on PR #1).
 - 2026-12-24 (`claude`): Debug builds have their own app ID (`.debug`), name and provider authority, so a test build installs beside the released app and leaves its data alone. The release keeps its app ID and authority; CI now checks both on the release APK. Not tried on a phone.
