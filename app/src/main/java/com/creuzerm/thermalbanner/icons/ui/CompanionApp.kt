@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import com.creuzerm.thermalbanner.icons.ai.AiBackendMode
 import com.creuzerm.thermalbanner.icons.ai.AiModelRegistry
 import com.creuzerm.thermalbanner.icons.ai.LanApiType
+import com.creuzerm.thermalbanner.icons.ai.LanUrlPolicy
 import com.creuzerm.thermalbanner.icons.data.IndexedIcon
 
 private val CompanionColorScheme = lightColorScheme(
@@ -805,6 +806,17 @@ private fun LocalAiTab(
             onValueChange = { v -> onUpdateLanConfig { it.copy(baseUrl = v) } },
             label = { Text("Base URL (http://host:port)") },
             singleLine = true,
+            isError = LanUrlPolicy.problemWith(ai.lanConfig.baseUrl) != null,
+            supportingText = {
+                val problem = LanUrlPolicy.problemWith(ai.lanConfig.baseUrl)
+                Text(
+                    problem ?: if (ai.lanConfig.baseUrl.trim().startsWith("http://", ignoreCase = true)) {
+                        "Not encrypted: anyone on your network can see the API key and icons."
+                    } else {
+                        "Plain http:// works only for a server on your own network."
+                    }
+                )
+            },
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(

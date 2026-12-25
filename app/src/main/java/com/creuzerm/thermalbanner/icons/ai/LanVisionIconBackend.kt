@@ -46,9 +46,7 @@ class LanVisionIconBackend(
         pngBytes: ByteArray?
     ): String {
         val base = cfg.baseUrl.trim().trimEnd('/')
-        require(base.startsWith("http://") || base.startsWith("https://")) {
-            "LAN URL must begin with http:// or https://"
-        }
+        LanUrlPolicy.problemWith(base)?.let { problem -> throw IllegalArgumentException(problem) }
         val b64 = if (pngBytes != null && pngBytes.isNotEmpty()) {
             Base64.encodeToString(pngBytes, Base64.NO_WRAP)
         } else {
